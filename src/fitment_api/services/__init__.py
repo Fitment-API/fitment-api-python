@@ -1,6 +1,12 @@
 """Fitment API service modules."""
 
-from .batteries import BATTERY_TRANSPORT_TYPES, BatteriesService, BatteryCategoryService
+from .batteries import (
+    BATTERY_POLARITIES,
+    BATTERY_ROLES,
+    BATTERY_TRANSPORT_TYPES,
+    BatteriesService,
+    BatteryCategoryService,
+)
 from .coverage import CoverageService
 from .discovery import DiscoveryService
 from .images import MAX_BATCH_ITEMS, ImagesService
@@ -11,6 +17,8 @@ from .tires import TiresService
 from .wipers import WipersService
 
 __all__ = [
+    "BATTERY_POLARITIES",
+    "BATTERY_ROLES",
     "BATTERY_TRANSPORT_TYPES",
     "BatteriesService",
     "BatteryCategoryService",

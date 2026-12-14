@@ -7,7 +7,7 @@ import json
 import time
 from typing import Any, AsyncIterator, Awaitable, Callable, Iterator, Mapping, Optional, Union
 
-from .config import Config
+from .config import Config, validate_timeout
 from .errors import ConfigurationError, FitmentApiError, NetworkError
 from .models import ApiResponse, RateLimit
 from .services import (
@@ -33,6 +33,7 @@ from .transport import (
     parse_retry_after,
     raise_for_api_error,
     to_api_response,
+    validate_method,
 )
 
 
@@ -52,20 +53,43 @@ def _resolve_config(
 
 def _should_stop_pagination(data: Mapping[str, Any], current_page: int) -> bool:
     meta = data.get("meta") if isinstance(data.get("meta"), Mapping) else {}
-    total_pages = meta.get("pages", data.get("pages"))
-    if isinstance(total_pages, int) and current_page >= total_pages:
-        return True
-    if meta.get("has_more") is False:
+    total_pages = meta.get("pages")
+    if total_pages is None:
+        total_pages = meta.get("total_pages")
+    if total_pages is None:
+        total_pages = data.get("pages")
+    if total_pages is None:
+        total_pages = data.get("total_pages")
+
+    if isinstance(total_pages, int) and not isinstance(total_pages, bool):
+        if current_page >= total_pages:
+            return True
+        return False
+
+    if meta.get("has_more") is False or data.get("has_more") is False:
         return True
 
-    total = meta.get("total", data.get("total"))
+    total = meta.get("total")
+    if total is None:
+        total = meta.get("total_items")
+    if total is None:
+        total = data.get("total")
+    if total is None:
+        total = data.get("total_items")
+
     limit = meta.get("limit", data.get("limit"))
-    if isinstance(total, int) and isinstance(limit, int) and limit > 0:
+    if (
+        isinstance(total, int)
+        and not isinstance(total, bool)
+        and isinstance(limit, int)
+        and not isinstance(limit, bool)
+        and limit > 0
+    ):
         if current_page * limit >= total:
             return True
         return False
 
-    if total_pages is None and meta.get("has_more") is None:
+    if total_pages is None and meta.get("has_more") is None and data.get("has_more") is None:
         return True
     return False
 
@@ -182,22 +206,25 @@ class FitmentClient(_ServiceMixin):
         headers: Optional[Mapping[str, str]] = None,
         timeout: Optional[float] = None,
     ) -> ApiResponse:
+        req_method = validate_method(method)
         url = build_url(self.config.base_url, path, params)
         req_headers = build_auth_headers(self.config, headers)
 
         encoded_body: Optional[bytes] = None
         if json_body is not None:
             encoded_body = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+            for existing in [k for k in req_headers if k.lower() == "content-type"]:
+                del req_headers[existing]
             req_headers["Content-Type"] = "application/json; charset=utf-8"
 
-        req_timeout = timeout if timeout is not None else self.config.timeout
+        req_timeout = validate_timeout(timeout) if timeout is not None else self.config.timeout
         max_attempts = 1 + self.config.retry_attempts
         attempt = 0
 
         while True:
             attempt += 1
             try:
-                raw = self._transport.send(method, url, req_headers, encoded_body, req_timeout)
+                raw = self._transport.send(req_method, url, req_headers, encoded_body, req_timeout)
             except NetworkError:
                 if attempt >= max_attempts:
                     raise
@@ -307,22 +334,25 @@ class AsyncFitmentClient(_ServiceMixin):
         headers: Optional[Mapping[str, str]] = None,
         timeout: Optional[float] = None,
     ) -> ApiResponse:
+        req_method = validate_method(method)
         url = build_url(self.config.base_url, path, params)
         req_headers = build_auth_headers(self.config, headers)
 
         encoded_body: Optional[bytes] = None
         if json_body is not None:
             encoded_body = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+            for existing in [k for k in req_headers if k.lower() == "content-type"]:
+                del req_headers[existing]
             req_headers["Content-Type"] = "application/json; charset=utf-8"
 
-        req_timeout = timeout if timeout is not None else self.config.timeout
+        req_timeout = validate_timeout(timeout) if timeout is not None else self.config.timeout
         max_attempts = 1 + self.config.retry_attempts
         attempt = 0
 
         while True:
             attempt += 1
             try:
-                raw = await self._transport.send(method, url, req_headers, encoded_body, req_timeout)
+                raw = await self._transport.send(req_method, url, req_headers, encoded_body, req_timeout)
             except NetworkError:
                 if attempt >= max_attempts:
                     raise

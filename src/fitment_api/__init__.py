@@ -23,6 +23,8 @@ from .errors import (
 )
 from .models import ApiResponse, RateLimit
 from .services import (
+    BATTERY_POLARITIES,
+    BATTERY_ROLES,
     BATTERY_TRANSPORT_TYPES,
     MAX_BATCH_ITEMS,
     BatteriesService,
@@ -47,6 +49,8 @@ __all__ = [
     "AsyncFitmentClient",
     "AsyncTransport",
     "AuthenticationError",
+    "BATTERY_POLARITIES",
+    "BATTERY_ROLES",
     "BATTERY_TRANSPORT_TYPES",
     "BatteriesService",
     "BatteryCategoryService",

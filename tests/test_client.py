@@ -133,6 +133,45 @@ class TestConfigAndSecurity(unittest.TestCase):
         self.assertEqual(transport.calls[1]["headers"]["X-Api-Token"], "k2")
         self.assertEqual(transport.calls[2]["headers"]["X-Api-Key"], "k3")
 
+    def test_rejects_per_request_header_injection_and_auth_override(self) -> None:
+        transport = MockSyncTransport(lambda *_: json_raw({"ok": True}))
+        client = FitmentClient("fit_secret", transport=transport)
+
+        with self.assertRaises(ConfigurationError):
+            client.request("GET", "/v1/me", headers={"X-Test": "ok\r\nEvil: 1"})
+        with self.assertRaises(ConfigurationError):
+            client.request("GET", "/v1/me", headers={"Bad Header": "1"})
+
+        # Lowercase authorization header must not duplicate or override configured API key
+        client.request("GET", "/v1/me", headers={"authorization": "Bearer spoofed"})
+        sent_headers = transport.calls[0]["headers"]
+        auth_keys = [k for k in sent_headers if k.lower() == "authorization"]
+        self.assertEqual(auth_keys, ["Authorization"])
+        self.assertEqual(sent_headers["Authorization"], "Bearer fit_secret")
+
+    def test_rejects_invalid_timeout_method_and_request_path(self) -> None:
+        with self.assertRaises(ConfigurationError):
+            Config(timeout=True)  # type: ignore[arg-type]
+        with self.assertRaises(ConfigurationError):
+            Config(timeout=float("nan"))
+        with self.assertRaises(ConfigurationError):
+            Config(timeout=float("inf"))
+
+        transport = MockSyncTransport(lambda *_: json_raw({"ok": True}))
+        client = FitmentClient("fit_test", transport=transport)
+
+        with self.assertRaises(ConfigurationError):
+            client.request("GET", "/v1/me", timeout=float("nan"))
+        with self.assertRaises(ConfigurationError):
+            client.request("GET\r\n", "/v1/me")
+        with self.assertRaises(ConfigurationError):
+            client.request("GET", "/v1/batteries/../../admin")
+        with self.assertRaises(ConfigurationError):
+            client.request("GET", "/v1/me#fragment")
+        with self.assertRaises(ConfigurationError):
+            client.tires.brand(True)  # type: ignore[arg-type]
+        self.assertEqual(len(transport.calls), 0)
+
 
 class TestReliabilityAndErrors(unittest.TestCase):
     def test_retries_on_503_and_parses_rate_limit(self) -> None:
@@ -215,6 +254,26 @@ class TestReliabilityAndErrors(unittest.TestCase):
 
         self.assertEqual([i["id"] for i in items], [11, 12, 21, 22, 31, 32])
         self.assertEqual(len(transport.calls), 3)
+
+    def test_sync_pagination_with_top_level_total_pages(self) -> None:
+        def handler(_m: str, url: str, *_rest: Any) -> RawResponse:
+            page = int(parse_qs(urlparse(url).query).get("page", ["1"])[0])
+            return json_raw(
+                {
+                    "page": page,
+                    "limit": 2,
+                    "total_items": 4,
+                    "total_pages": 2,
+                    "items": [{"id": page * 10 + 1}, {"id": page * 10 + 2}],
+                }
+            )
+
+        transport = MockSyncTransport(handler)
+        with FitmentClient.demo(transport=transport) as client:
+            items = list(client.paginate(lambda p: client.batteries.car.brands(page=p, limit=2)))
+
+        self.assertEqual([i["id"] for i in items], [11, 12, 21, 22])
+        self.assertEqual(len(transport.calls), 2)
 
     def test_async_client_and_pagination(self) -> None:
         def handler(_m: str, url: str, *_rest: Any) -> RawResponse:

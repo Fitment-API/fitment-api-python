@@ -92,19 +92,36 @@ class TestAllServices(unittest.TestCase):
 
     def test_batteries_service_and_validation(self) -> None:
         self.client.batteries.transport_types()
-        self.client.batteries.cars.brands(q="Audi")
-        self.client.batteries.moto.search(capacity=12)
+        self.client.batteries.car.brands(q="Audi", year=2022)
+        # Deprecated `cars` alias should normalize to `car`
+        self.client.batteries.cars.brands(q="BMW")
+        self.client.batteries.car.models(5, model_group="Golf", year=2021)
+        self.client.batteries.car.modifications(
+            10, q="TDI", year=2021, fuel_type="Diesel", body_type="Hatchback"
+        )
+        self.client.batteries.car.modification(99, role="start_stop", technology="AGM")
+        self.client.batteries.moto.search(capacity_ah=12, polarity="left")
         self.client.batteries.truck.models(5)
         self.client.batteries.boat.modification(99)
+        self.client.batteries.car.search_by_battery(
+            capacity_ah=70, technology="AGM", polarity="right", coding_required=True
+        )
+        self.client.batteries.by_battery("car", case_size="H6/LN3", cca_min=680)
 
         self.assertEqual(
             self._urls(),
             [
                 "https://api.fitment-api.com/v1/batteries/transport-types",
-                "https://api.fitment-api.com/v1/batteries/cars/brands?q=Audi",
-                "https://api.fitment-api.com/v1/batteries/moto/search?capacity=12",
+                "https://api.fitment-api.com/v1/batteries/car/brands?q=Audi&year=2022",
+                "https://api.fitment-api.com/v1/batteries/car/brands?q=BMW",
+                "https://api.fitment-api.com/v1/batteries/car/brands/5/models?model_group=Golf&year=2021",
+                "https://api.fitment-api.com/v1/batteries/car/models/10/modifications?q=TDI&year=2021&fuel_type=Diesel&body_type=Hatchback",
+                "https://api.fitment-api.com/v1/batteries/car/modifications/99?role=start_stop&technology=AGM",
+                "https://api.fitment-api.com/v1/batteries/moto/search?capacity_ah=12&polarity=left",
                 "https://api.fitment-api.com/v1/batteries/truck/brands/5/models",
                 "https://api.fitment-api.com/v1/batteries/boat/modifications/99",
+                "https://api.fitment-api.com/v1/batteries/car/by-battery?capacity_ah=70&technology=AGM&polarity=right&coding_required=1",
+                "https://api.fitment-api.com/v1/batteries/car/by-battery?case_size=H6%2FLN3&cca_min=680",
             ],
         )
 
@@ -166,7 +183,7 @@ class TestAllServices(unittest.TestCase):
 
     def test_coverage_stats_and_discovery(self) -> None:
         self.client.coverage.brands("tires")
-        self.client.coverage.models("batteries", 7, transport_type="cars")
+        self.client.coverage.models("batteries", 7, transport_type="car")
         self.client.stats.all()
         self.client.discovery.openapi()
         self.client.me()
@@ -175,7 +192,7 @@ class TestAllServices(unittest.TestCase):
             self._urls(),
             [
                 "https://api.fitment-api.com/v1/coverage/tires/brands",
-                "https://api.fitment-api.com/v1/coverage/batteries/brands/7/models?type=cars",
+                "https://api.fitment-api.com/v1/coverage/batteries/brands/7/models?type=car",
                 "https://api.fitment-api.com/v1/_stats",
                 "https://api.fitment-api.com/openapi.json",
                 "https://api.fitment-api.com/v1/me",

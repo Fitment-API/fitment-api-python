@@ -20,7 +20,7 @@ Official Python client library for **[Fitment API](https://fitment-api.com/en?ut
 | **Tires & Wheels** | `client.tires` | Car tire/wheel fitment, PCD/DIA/ET specs, reverse lookup by tire or wheel size |
 | **Motorcycle Tires** | `client.moto_tires` | Front & rear moto tire sizes (metric, inch, alpha, flotation) & reverse lookup |
 | **Windshield Wipers** | `client.wipers` | Driver, passenger & rear blade lengths (mm) and mount type reference photos |
-| **Batteries** | `client.batteries` | Scoped helpers (`cars`, `moto`, `truck`, `boat`), Ah capacity, polarity & dimensions |
+| **Batteries** | `client.batteries` | Scoped helpers (`car`, `moto`, `truck`, `boat`), Ah capacity, AGM/EFB, polarity, dimensions & reverse lookup |
 | **Automotive Lamps** | `client.lamps` | Vehicle kinds, lamp positions, technologies (Halogen/LED/Xenon), ECE codes & reverse lookup |
 | **Product Images** | `client.images` | Tire & wheel studio photos, search, catalog browsing & batch resolution (`POST /v1/images/batch`) |
 | **Public Coverage** | `client.coverage` | Unauthenticated brand/model/modification coverage browsing |
@@ -146,12 +146,25 @@ mounts = client.wipers.mounts()
 results = client.wipers.search(brand="Toyota", mount_type="Hook")
 ```
 
-### Batteries (`cars`, `moto`, `truck`, `boat`)
+### Batteries (`car`, `moto`, `truck`, `boat`)
 
 ```python
 types = client.batteries.transport_types()
-car_brands = client.batteries.cars.brands(q="Audi")
-moto_bats = client.batteries.moto.search(capacity=12)
+car_brands = client.batteries.car.brands(q="Audi", year=2022)
+car_models = client.batteries.car.models(brand_id, model_group="A4", year=2022)
+car_mods = client.batteries.car.modifications(model_id, fuel_type="Diesel", year=2022)
+car_card = client.batteries.car.modification(modification_id, role="start_stop", technology="AGM")
+
+# Reverse lookup: find vehicles compatible with specific battery specs
+vehicles_by_battery = client.batteries.car.search_by_battery(
+    capacity_ah=70,
+    technology="AGM",
+    polarity="right",
+    case_size="H6/LN3",
+    coding_required=True,
+)
+
+moto_bats = client.batteries.moto.search(capacity_ah=12, polarity="left")
 truck_models = client.batteries.truck.models(brand_id)
 boat_card = client.batteries.boat.modification(modification_id)
 ```

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "fitment-api"
-version = "1.0.0"
+version = "1.1.0"
 description = "Official Python SDK for Fitment API — car tires, wheels, motorcycle tires, wipers, batteries, automotive lamps, and product images."
 readme = "README.md"
 license = { text = "MIT" }

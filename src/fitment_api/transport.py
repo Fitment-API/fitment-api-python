@@ -19,6 +19,7 @@ from .config import (
     AUTH_METHOD_X_API_KEY,
     AUTH_METHOD_X_API_TOKEN,
     Config,
+    validate_header_map,
 )
 from .errors import (
     AuthenticationError,
@@ -38,6 +39,8 @@ REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
 MAX_REDIRECTS = 3
 MAX_RETRY_AFTER_SECONDS = 60.0
 _CONTROL_CHARS = re.compile(r"[\r\n\x00]")
+_HTTP_METHOD_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+_AUTH_HEADER_NAMES = frozenset({"authorization", "x-api-token", "x-api-key"})
 
 
 @dataclass(frozen=True)
@@ -81,6 +84,10 @@ class AsyncTransport(Protocol):
 
 def encode_path_segment(value: Union[str, int], param_name: str) -> str:
     """Validate and percent-encode a single URL path segment."""
+    if value is None or isinstance(value, bool):
+        raise ConfigurationError(
+            f'Invalid path parameter "{param_name}": value must be a non-empty string or integer.'
+        )
     text = str(value).strip()
     if text in ("", ".", ".."):
         raise ConfigurationError(
@@ -93,16 +100,50 @@ def encode_path_segment(value: Union[str, int], param_name: str) -> str:
     return quote(text, safe="")
 
 
+def validate_method(method: str) -> str:
+    if not isinstance(method, str):
+        raise ConfigurationError("HTTP method must be a string.")
+    normalized = method.strip().upper()
+    if not normalized or not _HTTP_METHOD_RE.match(normalized):
+        raise ConfigurationError(f'Invalid HTTP method "{method}".')
+    return normalized
+
+
+def _set_header_ci(headers: Dict[str, str], name: str, value: str) -> None:
+    target = name.lower()
+    for existing in [k for k in headers if k.lower() == target]:
+        del headers[existing]
+    headers[name] = value
+
+
+def _delete_header_ci(headers: Dict[str, str], name: str) -> None:
+    target = name.lower()
+    for existing in [k for k in headers if k.lower() == target]:
+        del headers[existing]
+
+
 def build_url(
     base_url: str, path: str, query_params: Optional[Mapping[str, Any]] = None
 ) -> str:
     """Build an absolute request URL with RFC 3986 query encoding."""
+    if not isinstance(path, str):
+        raise ConfigurationError("Request path must be a string.")
+    if _CONTROL_CHARS.search(path) or "#" in path or "\\" in path:
+        raise ConfigurationError(
+            "Request path must not contain control characters, backslashes, or fragments."
+        )
+    path_only = path.split("?", 1)[0]
+    if any(seg == ".." for seg in path_only.split("/")):
+        raise ConfigurationError("Request path must not contain path traversal segments ('..').")
+
     clean_path = "/" + path.lstrip("/")
     url = base_url + clean_path
 
     if query_params:
         filtered: list[tuple[str, str]] = []
         for key, value in query_params.items():
+            if not isinstance(key, str) or _CONTROL_CHARS.search(key):
+                raise ConfigurationError(f'Invalid query parameter name "{key}".')
             if value is None or value == "":
                 continue
             if isinstance(value, bool):
@@ -121,13 +162,16 @@ def build_url(
 def build_auth_headers(
     config: Config, extra_headers: Optional[Mapping[str, str]] = None
 ) -> Dict[str, str]:
-    """Build request headers with header-only authentication."""
+    """Build validated request headers with header-only authentication."""
     headers = dict(config.default_headers)
     if extra_headers:
-        headers.update(extra_headers)
+        for name, value in validate_header_map(extra_headers).items():
+            _set_header_ci(headers, name, value)
 
     api_key = config.api_key
     if api_key:
+        for existing in [k for k in headers if k.lower() in _AUTH_HEADER_NAMES]:
+            del headers[existing]
         if config.auth_method == AUTH_METHOD_X_API_TOKEN:
             headers["X-Api-Token"] = api_key
         elif config.auth_method == AUTH_METHOD_X_API_KEY:
@@ -253,6 +297,8 @@ def to_api_response(raw: RawResponse) -> ApiResponse:
 
 
 def _assert_same_origin(target_url: str, allowed_origin: str) -> None:
+    if _CONTROL_CHARS.search(target_url):
+        raise NetworkError("Refused URL containing control characters.")
     parsed = urlparse(target_url)
     target_origin = f"{parsed.scheme}://{parsed.netloc.lower()}"
     if target_origin != allowed_origin:
@@ -311,14 +357,16 @@ class UrllibTransport:
         timeout: float,
     ) -> RawResponse:
         current_url = url
-        current_method = method
+        current_method = validate_method(method)
         current_body = body
+        current_headers = dict(headers)
+        _assert_same_origin(current_url, self._config.origin)
 
         for _ in range(MAX_REDIRECTS + 1):
             req = Request(
                 current_url,
                 data=current_body,
-                headers=dict(headers),
+                headers=dict(current_headers),
                 method=current_method,
             )
             try:
@@ -328,18 +376,24 @@ class UrllibTransport:
                     raw_text = self._read_bounded(resp)
                     return RawResponse(status_code=status, headers=resp_headers, body=raw_text)
             except HTTPError as exc:
-                status = int(exc.code)
-                resp_headers = {k.lower(): v for k, v in exc.headers.items()} if exc.headers else {}
-                if status in REDIRECT_STATUS_CODES and "location" in resp_headers:
-                    target = urljoin(current_url, resp_headers["location"])
-                    _assert_same_origin(target, self._config.origin)
-                    if status == 303:
-                        current_method = "GET"
-                        current_body = None
-                    current_url = target
-                    continue
-                raw_text = self._read_bounded(exc) if exc.fp is not None else ""
-                return RawResponse(status_code=status, headers=resp_headers, body=raw_text)
+                try:
+                    status = int(exc.code)
+                    resp_headers = (
+                        {k.lower(): v for k, v in exc.headers.items()} if exc.headers else {}
+                    )
+                    if status in REDIRECT_STATUS_CODES and "location" in resp_headers:
+                        target = urljoin(current_url, resp_headers["location"])
+                        _assert_same_origin(target, self._config.origin)
+                        if status == 303 or (status in (301, 302) and current_method == "POST"):
+                            current_method = "GET"
+                            current_body = None
+                            _delete_header_ci(current_headers, "Content-Type")
+                        current_url = target
+                        continue
+                    raw_text = self._read_bounded(exc) if exc.fp is not None else ""
+                    return RawResponse(status_code=status, headers=resp_headers, body=raw_text)
+                finally:
+                    exc.close()
             except socket.timeout as exc:
                 raise TimeoutError(f"Request timed out after {timeout}s.", timeout=timeout) from exc
             except URLError as exc:
@@ -384,15 +438,17 @@ class HttpxAsyncTransport:
         timeout: float,
     ) -> RawResponse:
         current_url = url
-        current_method = method
+        current_method = validate_method(method)
         current_body = body
+        current_headers = dict(headers)
+        _assert_same_origin(current_url, self._config.origin)
 
         for _ in range(MAX_REDIRECTS + 1):
             try:
                 async with self._client.stream(
                     current_method,
                     current_url,
-                    headers=dict(headers),
+                    headers=dict(current_headers),
                     content=current_body,
                     timeout=timeout,
                 ) as resp:
@@ -401,9 +457,10 @@ class HttpxAsyncTransport:
                     if status in REDIRECT_STATUS_CODES and "location" in resp_headers:
                         target = urljoin(current_url, resp_headers["location"])
                         _assert_same_origin(target, self._config.origin)
-                        if status == 303:
+                        if status == 303 or (status in (301, 302) and current_method == "POST"):
                             current_method = "GET"
                             current_body = None
+                            _delete_header_ci(current_headers, "Content-Type")
                         current_url = target
                         continue
 

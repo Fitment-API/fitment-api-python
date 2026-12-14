@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any, Dict, Mapping, Optional
 from urllib.parse import urlparse
@@ -30,6 +31,31 @@ def _assert_no_control_chars(value: str, field_name: str) -> None:
         raise ConfigurationError(
             f"{field_name} must not contain CR, LF, or NUL control characters."
         )
+
+
+def validate_timeout(timeout: Any) -> float:
+    """Validate request timeout (finite float between 0.1 and 300.0 seconds)."""
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or not math.isfinite(timeout)
+        or timeout < 0.1
+        or timeout > 300.0
+    ):
+        raise ConfigurationError("timeout must be a finite number between 0.1 and 300.0 seconds.")
+    return float(timeout)
+
+
+def validate_header_map(headers: Mapping[str, str]) -> Dict[str, str]:
+    """Validate custom HTTP headers against CRLF/NUL injection and invalid names."""
+    validated: Dict[str, str] = {}
+    for name, value in headers.items():
+        if not isinstance(name, str) or not _HEADER_NAME_RE.match(name):
+            raise ConfigurationError(f'Invalid HTTP header name "{name}".')
+        text_value = str(value)
+        _assert_no_control_chars(text_value, f'header "{name}"')
+        validated[name] = text_value
+    return validated
 
 
 def _validate_base_url(raw_url: str, allow_insecure_http: bool) -> tuple[str, str]:
@@ -103,9 +129,7 @@ class Config:
             )
         self.auth_method = normalized_auth
 
-        if not isinstance(timeout, (int, float)) or timeout < 0.1 or timeout > 300.0:
-            raise ConfigurationError("timeout must be a number between 0.1 and 300.0 seconds.")
-        self.timeout = float(timeout)
+        self.timeout = validate_timeout(timeout)
 
         if not isinstance(retry_attempts, int) or isinstance(retry_attempts, bool) or not (0 <= retry_attempts <= 5):
             raise ConfigurationError("retry_attempts must be an integer between 0 and 5.")
@@ -131,11 +155,12 @@ class Config:
             "User-Agent": f"Fitment-Python-SDK/{__version__} (+https://fitment-api.com)",
         }
         if headers:
-            for name, value in headers.items():
-                if not _HEADER_NAME_RE.match(name):
-                    raise ConfigurationError(f'Invalid HTTP header name "{name}".')
-                _assert_no_control_chars(str(value), f'header "{name}"')
-                merged_headers[name] = str(value)
+            validated = validate_header_map(headers)
+            for name, value in validated.items():
+                existing = [k for k in merged_headers if k.lower() == name.lower()]
+                for key in existing:
+                    del merged_headers[key]
+                merged_headers[name] = value
         self.default_headers: Dict[str, str] = merged_headers
 
     @classmethod
