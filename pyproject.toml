@@ -1,0 +1,72 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fitment-api"
+version = "1.0.0"
+description = "Official Python SDK for Fitment API — car tires, wheels, motorcycle tires, wipers, batteries, automotive lamps, and product images."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+authors = [
+  { name = "Fitment API", email = "support@fitment-api.com" }
+]
+keywords = [
+  "fitment",
+  "fitment-api",
+  "automotive",
+  "tires",
+  "wheels",
+  "moto-tires",
+  "wipers",
+  "batteries",
+  "lamps",
+  "bulbs",
+  "sdk",
+]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Typing :: Typed",
+]
+dependencies = []
+
+[project.optional-dependencies]
+async = ["httpx>=0.27.0,<1.0.0"]
+dev = [
+  "httpx>=0.27.0,<1.0.0",
+  "pytest>=8.0.0",
+  "mypy>=1.11.0",
+  "ruff>=0.6.0",
+]
+
+[project.urls]
+Homepage = "https://fitment-api.com/en?utm_source=pypi&utm_medium=sdk_python&utm_campaign=fitment_sdk&utm_content=homepage"
+Pricing = "https://fitment-api.com/en?utm_source=pypi&utm_medium=sdk_python&utm_campaign=fitment_sdk&utm_content=pricing#pricing"
+Documentation = "https://api.fitment-api.com/docs"
+Repository = "https://github.com/bogdan281989/fitment-sdk-python"
+Issues = "https://github.com/bogdan281989/fitment-sdk-python/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fitment_api"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.9"
+strict = true
+warn_unused_ignores = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
