@@ -148,51 +148,17 @@ class TestAllServices(unittest.TestCase):
             ],
         )
 
-    def test_images_service_and_batch_validation(self) -> None:
-        self.client.images.search("Michelin", "Pilot Sport 5", image_type="tire")
-        self.client.images.batch(
-            [
-                {"brand": "Michelin", "model": "Pilot Sport 5", "type": "tire"},
-                {"brand": "BBS", "model": "CH-R", "type": "disk"},
-            ]
-        )
-
-        self.assertEqual(
-            self.transport.calls[0]["url"],
-            "https://api.fitment-api.com/v1/images/search?brand=Michelin&model=Pilot%20Sport%205&type=tire",
-        )
-        self.assertEqual(self.transport.calls[1]["method"], "POST")
-        self.assertEqual(
-            self.transport.calls[1]["url"],
-            "https://api.fitment-api.com/v1/images/batch",
-        )
-        self.assertEqual(
-            json.loads(self.transport.calls[1]["body"].decode("utf-8")),
-            {
-                "items": [
-                    {"brand": "Michelin", "model": "Pilot Sport 5", "type": "tire"},
-                    {"brand": "BBS", "model": "CH-R", "type": "disk"},
-                ]
-            },
-        )
-
-        with self.assertRaises(ConfigurationError):
-            self.client.images.batch([])
-        with self.assertRaises(ConfigurationError):
-            self.client.images.batch([{"brand": "A", "model": "B"}] * 51)
-
-    def test_coverage_stats_and_discovery(self) -> None:
-        self.client.coverage.brands("tires")
-        self.client.coverage.models("batteries", 7, transport_type="car")
+    def test_stats_and_discovery(self) -> None:
         self.client.stats.all()
         self.client.discovery.openapi()
         self.client.me()
 
+        self.assertFalse(hasattr(self.client, "images"))
+        self.assertFalse(hasattr(self.client, "coverage"))
+
         self.assertEqual(
             self._urls(),
             [
-                "https://api.fitment-api.com/v1/coverage/tires/brands",
-                "https://api.fitment-api.com/v1/coverage/batteries/brands/7/models?type=car",
                 "https://api.fitment-api.com/v1/_stats",
                 "https://api.fitment-api.com/openapi.json",
                 "https://api.fitment-api.com/v1/me",

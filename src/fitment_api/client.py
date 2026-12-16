@@ -12,9 +12,7 @@ from .errors import ConfigurationError, FitmentApiError, NetworkError
 from .models import ApiResponse, RateLimit
 from .services import (
     BatteriesService,
-    CoverageService,
     DiscoveryService,
-    ImagesService,
     LampsService,
     MotoTiresService,
     StatsService,
@@ -102,8 +100,6 @@ class _ServiceMixin:
     _wipers: Optional[WipersService] = None
     _batteries: Optional[BatteriesService] = None
     _lamps: Optional[LampsService] = None
-    _images: Optional[ImagesService] = None
-    _coverage: Optional[CoverageService] = None
     _stats: Optional[StatsService] = None
     _discovery: Optional[DiscoveryService] = None
 
@@ -136,18 +132,6 @@ class _ServiceMixin:
         if self._lamps is None:
             self._lamps = LampsService(self)
         return self._lamps
-
-    @property
-    def images(self) -> ImagesService:
-        if self._images is None:
-            self._images = ImagesService(self)
-        return self._images
-
-    @property
-    def coverage(self) -> CoverageService:
-        if self._coverage is None:
-            self._coverage = CoverageService(self)
-        return self._coverage
 
     @property
     def stats(self) -> StatsService:
@@ -225,8 +209,8 @@ class FitmentClient(_ServiceMixin):
             attempt += 1
             try:
                 raw = self._transport.send(req_method, url, req_headers, encoded_body, req_timeout)
-            except NetworkError:
-                if attempt >= max_attempts:
+            except NetworkError as exc:
+                if not exc.retryable or attempt >= max_attempts:
                     raise
                 delay = compute_backoff_seconds(attempt, self.config.retry_delay_ms, None)
                 if delay > 0:
@@ -353,8 +337,8 @@ class AsyncFitmentClient(_ServiceMixin):
             attempt += 1
             try:
                 raw = await self._transport.send(req_method, url, req_headers, encoded_body, req_timeout)
-            except NetworkError:
-                if attempt >= max_attempts:
+            except NetworkError as exc:
+                if not exc.retryable or attempt >= max_attempts:
                     raise
                 delay = compute_backoff_seconds(attempt, self.config.retry_delay_ms, None)
                 if delay > 0:

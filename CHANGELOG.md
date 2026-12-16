@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-16
+
+### Removed
+- Removed `ImagesService` (`client.images`, `MAX_BATCH_ITEMS`) and `CoverageService` (`client.coverage`) to match the updated Fitment API v1 OpenAPI specification.
+
+### Added
+- Exposed `error_type` on `FitmentApiError` (and subclasses) parsed from `error.type` in API error payloads (e.g., `INVALID_PARAMETER`, `DEMO_LIMITATION`, `RATE_LIMIT_EXCEEDED`).
+
+### Security
+- Prevented retries on non-retryable security/policy `NetworkError` exceptions (cross-origin redirect refusals, control characters in URLs, max redirects exceeded, and `max_response_bytes` violations) via `NetworkError.retryable`.
+- Added early `Content-Length` bounds validation against `max_response_bytes` before reading response streams.
+
 ## [1.1.0] - 2026-12-14
 
 ### Added

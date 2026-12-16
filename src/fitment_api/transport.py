@@ -249,12 +249,15 @@ def raise_for_api_error(
 ) -> None:
     status = raw.status_code
     message = f"API request failed with HTTP status {status}"
+    error_type: Optional[str] = None
     validation_errors: Any = []
 
     err_field = data.get("error")
     if isinstance(err_field, dict):
         if isinstance(err_field.get("message"), str) and err_field["message"].strip():
             message = err_field["message"]
+        if isinstance(err_field.get("type"), str) and err_field["type"].strip():
+            error_type = err_field["type"].strip()
         if isinstance(err_field.get("errors"), (dict, list)):
             validation_errors = err_field["errors"]
     elif isinstance(err_field, str) and err_field.strip():
@@ -264,6 +267,7 @@ def raise_for_api_error(
 
     common = {
         "status_code": status,
+        "error_type": error_type,
         "raw_body": raw.body,
         "data": data,
         "headers": raw.headers,
@@ -298,13 +302,24 @@ def to_api_response(raw: RawResponse) -> ApiResponse:
 
 def _assert_same_origin(target_url: str, allowed_origin: str) -> None:
     if _CONTROL_CHARS.search(target_url):
-        raise NetworkError("Refused URL containing control characters.")
+        raise NetworkError("Refused URL containing control characters.", retryable=False)
     parsed = urlparse(target_url)
     target_origin = f"{parsed.scheme}://{parsed.netloc.lower()}"
     if target_origin != allowed_origin:
         raise NetworkError(
             f'Refused cross-origin redirect from "{allowed_origin}" to "{target_origin}" '
-            "to protect API credentials."
+            "to protect API credentials.",
+            retryable=False,
+        )
+
+
+def _check_content_length(headers: Mapping[str, str], max_bytes: int) -> None:
+    content_length = _parse_optional_int(headers.get("content-length"))
+    if content_length is not None and content_length > max_bytes:
+        raise NetworkError(
+            f"Response Content-Length ({content_length} bytes) exceeded configured "
+            f"max_response_bytes ({max_bytes} bytes).",
+            retryable=False,
         )
 
 
@@ -343,7 +358,8 @@ class UrllibTransport:
             total += len(chunk)
             if total > max_bytes:
                 raise NetworkError(
-                    f"Response body exceeded configured max_response_bytes ({max_bytes} bytes)."
+                    f"Response body exceeded configured max_response_bytes ({max_bytes} bytes).",
+                    retryable=False,
                 )
             chunks.append(chunk)
         return b"".join(chunks).decode("utf-8", errors="replace")
@@ -373,6 +389,7 @@ class UrllibTransport:
                 with self._opener.open(req, timeout=timeout) as resp:
                     status = int(resp.getcode())
                     resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+                    _check_content_length(resp_headers, self._config.max_response_bytes)
                     raw_text = self._read_bounded(resp)
                     return RawResponse(status_code=status, headers=resp_headers, body=raw_text)
             except HTTPError as exc:
@@ -390,6 +407,7 @@ class UrllibTransport:
                             _delete_header_ci(current_headers, "Content-Type")
                         current_url = target
                         continue
+                    _check_content_length(resp_headers, self._config.max_response_bytes)
                     raw_text = self._read_bounded(exc) if exc.fp is not None else ""
                     return RawResponse(status_code=status, headers=resp_headers, body=raw_text)
                 finally:
@@ -405,7 +423,7 @@ class UrllibTransport:
             except OSError as exc:
                 raise NetworkError(f"Network error: {exc}") from exc
 
-        raise NetworkError(f"Exceeded maximum redirects ({MAX_REDIRECTS}).")
+        raise NetworkError(f"Exceeded maximum redirects ({MAX_REDIRECTS}).", retryable=False)
 
     def close(self) -> None:
         return None
@@ -464,13 +482,15 @@ class HttpxAsyncTransport:
                         current_url = target
                         continue
 
+                    _check_content_length(resp_headers, self._config.max_response_bytes)
                     chunks: list[bytes] = []
                     total = 0
                     async for chunk in resp.aiter_bytes():
                         total += len(chunk)
                         if total > self._config.max_response_bytes:
                             raise NetworkError(
-                                f"Response body exceeded configured max_response_bytes ({self._config.max_response_bytes} bytes)."
+                                f"Response body exceeded configured max_response_bytes ({self._config.max_response_bytes} bytes).",
+                                retryable=False,
                             )
                         chunks.append(chunk)
 
@@ -481,7 +501,7 @@ class HttpxAsyncTransport:
             except self._httpx.HTTPError as exc:
                 raise NetworkError(f"Network error: {exc}") from exc
 
-        raise NetworkError(f"Exceeded maximum redirects ({MAX_REDIRECTS}).")
+        raise NetworkError(f"Exceeded maximum redirects ({MAX_REDIRECTS}).", retryable=False)
 
     async def aclose(self) -> None:
         await self._client.aclose()

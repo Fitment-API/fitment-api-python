@@ -22,8 +22,6 @@ Official Python client library for **[Fitment API](https://fitment-api.com/en?ut
 | **Windshield Wipers** | `client.wipers` | Driver, passenger & rear blade lengths (mm) and mount type reference photos |
 | **Batteries** | `client.batteries` | Scoped helpers (`car`, `moto`, `truck`, `boat`), Ah capacity, AGM/EFB, polarity, dimensions & reverse lookup |
 | **Automotive Lamps** | `client.lamps` | Vehicle kinds, lamp positions, technologies (Halogen/LED/Xenon), ECE codes & reverse lookup |
-| **Product Images** | `client.images` | Tire & wheel studio photos, search, catalog browsing & batch resolution (`POST /v1/images/batch`) |
-| **Public Coverage** | `client.coverage` | Unauthenticated brand/model/modification coverage browsing |
 | **Account & Stats** | `client.me()`, `client.stats` | Live API key quota/permissions (`/v1/me`) and global catalog counts (`/v1/_stats`) |
 | **Discovery** | `client.discovery` | API metadata and OpenAPI 3.0.3 schema (`/openapi.json`) |
 
@@ -177,18 +175,6 @@ positions = client.lamps.positions(q="Headlight")
 technologies = client.lamps.technologies()
 car_lamps = client.lamps.lamps(modification_id, ece_code="H7")
 vehicles_by_lamp = client.lamps.search_by_lamp(ece_code="H7", year=2021)
-```
-
-### Product Images & Batch Lookup
-
-```python
-single = client.images.search("Michelin", "Pilot Sport 5", image_type="tire")
-
-# Up to 50 items in a single POST /v1/images/batch request
-batch = client.images.batch([
-    {"brand": "Michelin", "model": "Pilot Sport 5", "type": "tire"},
-    {"brand": "BBS", "model": "CH-R", "type": "disk"},
-])
 ```
 
 ### Auto-Pagination

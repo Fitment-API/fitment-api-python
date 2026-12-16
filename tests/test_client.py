@@ -219,23 +219,79 @@ class TestReliabilityAndErrors(unittest.TestCase):
         self.assertEqual(attempts["count"], 2)
         self.assertTrue(resp["ok"])
 
+    def test_does_not_retry_non_retryable_network_error(self) -> None:
+        attempts = {"count": 0}
+
+        def handler(*_: Any) -> RawResponse:
+            attempts["count"] += 1
+            raise NetworkError("Cross-origin redirect refused", retryable=False)
+
+        transport = MockSyncTransport(handler)
+        client = FitmentClient("fit_test", retry_attempts=2, retry_delay_ms=1, transport=transport)
+        with self.assertRaises(NetworkError):
+            client.me()
+        self.assertEqual(attempts["count"], 1)
+
     def test_error_mapping_and_non_retryable_statuses(self) -> None:
         cases = [
-            (401, {"error": {"message": "Bad key"}}, {}, AuthenticationError, 1),
-            (404, {"error": "Missing"}, {}, NotFoundError, 1),
-            (400, {"error": {"message": "Bad", "errors": {"q": ["err"]}}}, {}, ValidationError, 1),
-            (429, {"error": "Too many"}, {"Retry-After": "0"}, RateLimitExceededError, 3),
-            (500, {"error": "Crash"}, {}, ServerError, 1),
+            (
+                401,
+                {"error": {"code": 401, "type": "UNAUTHORIZED", "message": "Bad key"}},
+                {},
+                AuthenticationError,
+                "UNAUTHORIZED",
+                1,
+            ),
+            (
+                404,
+                {"error": {"code": 404, "type": "NOT_FOUND", "message": "Missing"}},
+                {},
+                NotFoundError,
+                "NOT_FOUND",
+                1,
+            ),
+            (
+                400,
+                {
+                    "error": {
+                        "code": 400,
+                        "type": "INVALID_PARAMETER",
+                        "message": "Bad",
+                        "errors": {"q": ["err"]},
+                    }
+                },
+                {},
+                ValidationError,
+                "INVALID_PARAMETER",
+                1,
+            ),
+            (
+                429,
+                {"error": {"code": 429, "type": "RATE_LIMIT_EXCEEDED", "message": "Too many"}},
+                {"Retry-After": "0"},
+                RateLimitExceededError,
+                "RATE_LIMIT_EXCEEDED",
+                3,
+            ),
+            (
+                500,
+                {"error": {"code": 500, "type": "INTERNAL_ERROR", "message": "Crash"}},
+                {},
+                ServerError,
+                "INTERNAL_ERROR",
+                1,
+            ),
         ]
-        for status, body, headers, exc_cls, expected_calls in cases:
+        for status, body, headers, exc_cls, expected_type, expected_calls in cases:
             transport = MockSyncTransport(
                 lambda *_a, s=status, b=body, h=headers: json_raw(b, status=s, headers=h)
             )
             client = FitmentClient(
                 "fit_test", retry_attempts=2, retry_delay_ms=1, transport=transport
             )
-            with self.assertRaises(exc_cls):
+            with self.assertRaises(exc_cls) as ctx:
                 client.me()
+            self.assertEqual(ctx.exception.error_type, expected_type)
             self.assertEqual(len(transport.calls), expected_calls)
 
     def test_sync_pagination(self) -> None:

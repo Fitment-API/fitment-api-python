@@ -19,12 +19,16 @@ class ConfigurationError(FitmentError, ValueError):
 class NetworkError(FitmentError):
     """Raised when a transport or network failure occurs before a valid HTTP response."""
 
+    def __init__(self, message: str, *, retryable: bool = True) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+
 
 class TimeoutError(NetworkError):
     """Raised when a request exceeds the configured timeout."""
 
     def __init__(self, message: str, timeout: float) -> None:
-        super().__init__(message)
+        super().__init__(message, retryable=True)
         self.timeout = timeout
 
 
@@ -36,6 +40,7 @@ class FitmentApiError(FitmentError):
         message: str,
         *,
         status_code: int,
+        error_type: Optional[str] = None,
         raw_body: str = "",
         data: Optional[Dict[str, Any]] = None,
         headers: Optional[Mapping[str, str]] = None,
@@ -43,6 +48,7 @@ class FitmentApiError(FitmentError):
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.error_type = error_type
         self.raw_body = raw_body
         self.data: Dict[str, Any] = data or {}
         self.headers: Dict[str, str] = dict(headers) if headers else {}
@@ -65,6 +71,7 @@ class ValidationError(FitmentApiError):
         message: str,
         *,
         status_code: int,
+        error_type: Optional[str] = None,
         raw_body: str = "",
         data: Optional[Dict[str, Any]] = None,
         headers: Optional[Mapping[str, str]] = None,
@@ -74,6 +81,7 @@ class ValidationError(FitmentApiError):
         super().__init__(
             message,
             status_code=status_code,
+            error_type=error_type,
             raw_body=raw_body,
             data=data,
             headers=headers,
@@ -90,6 +98,7 @@ class RateLimitExceededError(FitmentApiError):
         message: str,
         *,
         status_code: int,
+        error_type: Optional[str] = None,
         raw_body: str = "",
         data: Optional[Dict[str, Any]] = None,
         headers: Optional[Mapping[str, str]] = None,
@@ -99,6 +108,7 @@ class RateLimitExceededError(FitmentApiError):
         super().__init__(
             message,
             status_code=status_code,
+            error_type=error_type,
             raw_body=raw_body,
             data=data,
             headers=headers,

@@ -7,9 +7,7 @@ from .batteries import (
     BatteriesService,
     BatteryCategoryService,
 )
-from .coverage import CoverageService
 from .discovery import DiscoveryService
-from .images import MAX_BATCH_ITEMS, ImagesService
 from .lamps import LampsService
 from .moto_tires import MotoTiresService
 from .stats import StatsService
@@ -22,11 +20,8 @@ __all__ = [
     "BATTERY_TRANSPORT_TYPES",
     "BatteriesService",
     "BatteryCategoryService",
-    "CoverageService",
     "DiscoveryService",
-    "ImagesService",
     "LampsService",
-    "MAX_BATCH_ITEMS",
     "MotoTiresService",
     "StatsService",
     "TiresService",
